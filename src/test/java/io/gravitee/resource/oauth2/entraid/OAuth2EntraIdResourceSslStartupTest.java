@@ -62,6 +62,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
@@ -91,6 +93,7 @@ class OAuth2EntraIdResourceSslStartupTest {
     private Node node;
 
     private ListAppender<ILoggingEvent> logs;
+    private Vertx vertx;
     private OAuth2EntraIdResource resource;
     private String baseUrl;
 
@@ -116,6 +119,9 @@ class OAuth2EntraIdResourceSslStartupTest {
         ((Logger) LoggerFactory.getLogger(OAuth2EntraIdResource.class)).detachAppender(logs);
         if (resource != null) {
             resource.doStop();
+        }
+        if (vertx != null) {
+            vertx.close().blockingAwait();
         }
     }
 
@@ -154,40 +160,34 @@ class OAuth2EntraIdResourceSslStartupTest {
     class With_explicit_ssl_settings {
 
         @Test
-        void should_fetch_the_keys_and_warn_when_trust_all_is_enabled() throws Exception {
-            startOverHttps(",\"ssl\":{\"trustAll\":true,\"hostnameVerifier\":false}");
+        void should_fetch_the_keys_when_trust_all_is_enabled() throws Exception {
+            startOverHttps(ssl(true, false));
 
             assertThat(introspect(validToken()).isSuccess()).isTrue();
+        }
+
+        @ParameterizedTest(name = "trustAll={0}, hostnameVerifier={1}")
+        @CsvSource({ "true, false", "true, true", "false, false" })
+        void should_warn_when_certificate_or_hostname_verification_is_disabled(boolean trustAll, boolean hostnameVerifier)
+            throws Exception {
+            startOverHttpsIgnoringJwksFailure(ssl(trustAll, hostnameVerifier));
+
             assertThat(warnings())
                 .singleElement()
                 .asString()
-                .contains("tenant '" + TENANT_ID + "'", "trustAll=true", "hostnameVerifier=false");
-        }
-
-        @Test
-        void should_warn_when_only_trust_all_is_enabled() throws Exception {
-            startOverHttpsIgnoringJwksFailure(",\"ssl\":{\"trustAll\":true,\"hostnameVerifier\":true}");
-
-            assertThat(warnings()).singleElement().asString().contains("trustAll=true", "hostnameVerifier=true");
-        }
-
-        @Test
-        void should_warn_when_only_hostname_verification_is_disabled() throws Exception {
-            startOverHttpsIgnoringJwksFailure(",\"ssl\":{\"trustAll\":false,\"hostnameVerifier\":false}");
-
-            assertThat(warnings()).singleElement().asString().contains("trustAll=false", "hostnameVerifier=false");
+                .contains("tenant '" + TENANT_ID + "'", "trustAll=" + trustAll, "hostnameVerifier=" + hostnameVerifier);
         }
 
         @Test
         void should_not_warn_with_secure_settings() throws Exception {
-            startOverHttpsIgnoringJwksFailure(",\"ssl\":{\"trustAll\":false,\"hostnameVerifier\":true}");
+            startOverHttpsIgnoringJwksFailure(ssl(false, true));
 
             assertThat(warnings()).isEmpty();
         }
 
         @Test
         void should_not_warn_for_an_http_server() throws Exception {
-            start("http://localhost:" + wiremock.getPort(), ",\"ssl\":{\"trustAll\":true,\"hostnameVerifier\":false}");
+            start("http://localhost:" + wiremock.getPort(), ssl(true, false));
 
             assertThat(warnings()).isEmpty();
         }
@@ -209,7 +209,8 @@ class OAuth2EntraIdResourceSslStartupTest {
     private void start(String microsoftBaseUrl, String ssl) throws Exception {
         baseUrl = microsoftBaseUrl;
         TestDeploymentContext deploymentContext = new TestDeploymentContext(templateEngine);
-        deploymentContext.addComponent(Vertx.class, Vertx.vertx());
+        vertx = Vertx.vertx();
+        deploymentContext.addComponent(Vertx.class, vertx);
         deploymentContext.addComponent(Node.class, node);
         deploymentContext.addComponent(Configuration.class, new SpringEnvironmentConfiguration(new StandardEnvironment()));
 
@@ -250,6 +251,10 @@ class OAuth2EntraIdResourceSslStartupTest {
         CompletableFuture<OAuth2Response> response = new CompletableFuture<>();
         resource.introspect(token, response::complete);
         return response.get(10, TimeUnit.SECONDS);
+    }
+
+    private static String ssl(boolean trustAll, boolean hostnameVerifier) {
+        return ",\"ssl\":{\"trustAll\":" + trustAll + ",\"hostnameVerifier\":" + hostnameVerifier + "}";
     }
 
     private List<String> warnings() {
