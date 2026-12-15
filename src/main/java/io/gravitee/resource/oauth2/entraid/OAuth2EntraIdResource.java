@@ -168,6 +168,16 @@ public class OAuth2EntraIdResource extends OAuth2Resource<OAuth2EntraIdResourceC
         int port = targetUri.getPort() != -1 ? targetUri.getPort() : ("https".equals(targetUri.getScheme()) ? 443 : 80);
         URL targetUrl = new URL(targetUri.getScheme(), targetUri.getHost(), port, targetUri.toURL().getFile());
 
+        var sslOptions = configuration().getSslOptions();
+        if ("https".equals(targetUrl.getProtocol()) && (sslOptions.isTrustAll() || !sslOptions.isHostnameVerifier())) {
+            log.warn(
+                "OAuth2 resource for {} is configured with trustAll={} and hostnameVerifier={}: the authorization server certificate is not fully verified",
+                targetUrl.getHost(),
+                sslOptions.isTrustAll(),
+                sslOptions.isHostnameVerifier()
+            );
+        }
+
         httpClient = VertxHttpClientFactory.builder()
             .vertx(deploymentContext.getComponent(Vertx.class))
             .nodeConfiguration(deploymentContext.getComponent(Configuration.class))

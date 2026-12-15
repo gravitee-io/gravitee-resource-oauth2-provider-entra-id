@@ -75,13 +75,14 @@ public class OAuth2EntraIdResourceConfiguration implements ResourceConfiguration
 
     @JsonProperty("ssl")
     @Setter(AccessLevel.NONE)
-    private SslOptions sslOptions;
+    private SslOptions sslOptions = defaultSslOptions();
 
     public void setSslOptions(SslOptions sslOptions) {
-        if (sslOptions == null) {
-            this.sslOptions = SslOptions.builder().hostnameVerifier(false).trustAll(true).build();
-            return;
-        }
-        this.sslOptions = sslOptions;
+        // Without an ssl block, certificates and hostnames are verified. Disabling either check requires an explicit ssl block.
+        this.sslOptions = sslOptions == null ? defaultSslOptions() : sslOptions;
+    }
+
+    private static SslOptions defaultSslOptions() {
+        return SslOptions.builder().trustAll(false).hostnameVerifier(true).build();
     }
 }
