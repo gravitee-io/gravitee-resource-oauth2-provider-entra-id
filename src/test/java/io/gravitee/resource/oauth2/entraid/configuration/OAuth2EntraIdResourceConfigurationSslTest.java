@@ -34,25 +34,27 @@ class OAuth2EntraIdResourceConfigurationSslTest {
         return MAPPER.readValue(json, OAuth2EntraIdResourceConfiguration.class);
     }
 
+    private static void assertSsl(OAuth2EntraIdResourceConfiguration configuration, boolean trustAll, boolean hostnameVerifier) {
+        assertThat(configuration.getSslOptions()).isNotNull();
+        assertThat(configuration.getSslOptions().isTrustAll()).isEqualTo(trustAll);
+        assertThat(configuration.getSslOptions().isHostnameVerifier()).isEqualTo(hostnameVerifier);
+    }
+
     @Nested
     class Without_ssl_settings {
 
         @Test
         void should_verify_certificates_and_hostname_when_ssl_is_absent() throws Exception {
-            OAuth2EntraIdResourceConfiguration configuration = read("{\"authorizationServerUrl\":\"https://as.example.com\"}");
+            OAuth2EntraIdResourceConfiguration configuration = read("{\"tenantId\":\"00000000-0000-4000-8000-000000000000\"}");
 
-            assertThat(configuration.getSslOptions()).isNotNull();
-            assertThat(configuration.getSslOptions().isTrustAll()).isFalse();
-            assertThat(configuration.getSslOptions().isHostnameVerifier()).isTrue();
+            assertSsl(configuration, false, true);
         }
 
         @Test
         void should_verify_certificates_and_hostname_when_ssl_is_null() throws Exception {
-            OAuth2EntraIdResourceConfiguration configuration = read("{\"authorizationServerUrl\":\"https://as.example.com\",\"ssl\":null}");
+            OAuth2EntraIdResourceConfiguration configuration = read("{\"tenantId\":\"00000000-0000-4000-8000-000000000000\",\"ssl\":null}");
 
-            assertThat(configuration.getSslOptions()).isNotNull();
-            assertThat(configuration.getSslOptions().isTrustAll()).isFalse();
-            assertThat(configuration.getSslOptions().isHostnameVerifier()).isTrue();
+            assertSsl(configuration, false, true);
         }
 
         @Test
@@ -60,8 +62,7 @@ class OAuth2EntraIdResourceConfigurationSslTest {
             OAuth2EntraIdResourceConfiguration configuration = new OAuth2EntraIdResourceConfiguration();
             configuration.setSslOptions(null);
 
-            assertThat(configuration.getSslOptions().isTrustAll()).isFalse();
-            assertThat(configuration.getSslOptions().isHostnameVerifier()).isTrue();
+            assertSsl(configuration, false, true);
         }
     }
 
@@ -71,29 +72,26 @@ class OAuth2EntraIdResourceConfigurationSslTest {
         @Test
         void should_keep_explicit_trust_all_and_disabled_hostname_verification() throws Exception {
             OAuth2EntraIdResourceConfiguration configuration = read(
-                "{\"authorizationServerUrl\":\"https://as.example.com\",\"ssl\":{\"trustAll\":true,\"hostnameVerifier\":false}}"
+                "{\"tenantId\":\"00000000-0000-4000-8000-000000000000\",\"ssl\":{\"trustAll\":true,\"hostnameVerifier\":false}}"
             );
 
-            assertThat(configuration.getSslOptions().isTrustAll()).isTrue();
-            assertThat(configuration.getSslOptions().isHostnameVerifier()).isFalse();
+            assertSsl(configuration, true, false);
         }
 
         @Test
         void should_keep_explicit_secure_settings() throws Exception {
             OAuth2EntraIdResourceConfiguration configuration = read(
-                "{\"authorizationServerUrl\":\"https://as.example.com\",\"ssl\":{\"trustAll\":false,\"hostnameVerifier\":true}}"
+                "{\"tenantId\":\"00000000-0000-4000-8000-000000000000\",\"ssl\":{\"trustAll\":false,\"hostnameVerifier\":true}}"
             );
 
-            assertThat(configuration.getSslOptions().isTrustAll()).isFalse();
-            assertThat(configuration.getSslOptions().isHostnameVerifier()).isTrue();
+            assertSsl(configuration, false, true);
         }
 
         @Test
         void should_use_secure_defaults_for_an_empty_ssl_object() throws Exception {
-            OAuth2EntraIdResourceConfiguration configuration = read("{\"authorizationServerUrl\":\"https://as.example.com\",\"ssl\":{}}");
+            OAuth2EntraIdResourceConfiguration configuration = read("{\"tenantId\":\"00000000-0000-4000-8000-000000000000\",\"ssl\":{}}");
 
-            assertThat(configuration.getSslOptions().isTrustAll()).isFalse();
-            assertThat(configuration.getSslOptions().isHostnameVerifier()).isTrue();
+            assertSsl(configuration, false, true);
         }
     }
 

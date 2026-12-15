@@ -171,8 +171,8 @@ public class OAuth2EntraIdResource extends OAuth2Resource<OAuth2EntraIdResourceC
         var sslOptions = configuration().getSslOptions();
         if ("https".equals(targetUrl.getProtocol()) && (sslOptions.isTrustAll() || !sslOptions.isHostnameVerifier())) {
             log.warn(
-                "OAuth2 resource for {} is configured with trustAll={} and hostnameVerifier={}: the authorization server certificate is not fully verified",
-                targetUrl.getHost(),
+                "OAuth2 resource for tenant '{}' is configured with trustAll={} and hostnameVerifier={}: the authorization server certificate is not fully verified",
+                tenantId,
                 sslOptions.isTrustAll(),
                 sslOptions.isHostnameVerifier()
             );
@@ -183,7 +183,7 @@ public class OAuth2EntraIdResource extends OAuth2Resource<OAuth2EntraIdResourceC
             .nodeConfiguration(deploymentContext.getComponent(Configuration.class))
             .defaultTarget(targetUrl.toString())
             .httpOptions(HttpClientOptionsMapper.INSTANCE.map(configuration().getHttpClientOptions()))
-            .sslOptions(SslOptionsMapper.INSTANCE.map(configuration().getSslOptions()))
+            .sslOptions(SslOptionsMapper.INSTANCE.map(sslOptions))
             .proxyOptions(HttpProxyOptionsMapper.INSTANCE.map(configuration().getHttpProxyOptions()))
             .build()
             .createHttpClient()
