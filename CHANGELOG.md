@@ -1,3 +1,10 @@
+## [2.0.1](https://github.com/gravitee-io/gravitee-resource-oauth2-provider-entra-id/compare/2.0.0...2.0.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* verify the authorization server certificate and hostname by default ([0d37af3](https://github.com/gravitee-io/gravitee-resource-oauth2-provider-entra-id/commit/0d37af329336cf46508698cfefaea82eea2ea407))
+
 # [2.0.0](https://github.com/gravitee-io/gravitee-resource-oauth2-provider-entra-id/compare/1.0.2...2.0.0) (2026-06-24)
 
 
