@@ -36,10 +36,8 @@ import io.gravitee.el.spel.context.SecuredResolver;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.configuration.Configuration;
 import io.gravitee.plugin.configurations.http.HttpProxyOptions;
-import io.gravitee.resource.api.AbstractConfigurableResource;
 import io.gravitee.resource.oauth2.entraid.configuration.OAuth2EntraIdResourceConfiguration;
 import io.vertx.rxjava3.core.Vertx;
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -157,9 +155,7 @@ class OAuth2EntraIdResourceKeyIsolationTest {
         configuration.setAudience(AUDIENCE);
         configuration.setHttpProxyOptions(proxy);
 
-        Field configurationField = AbstractConfigurableResource.class.getDeclaredField("configuration");
-        configurationField.setAccessible(true);
-        configurationField.set(resource, configuration);
+        resource.setConfiguration(configuration);
         return resource;
     }
 
