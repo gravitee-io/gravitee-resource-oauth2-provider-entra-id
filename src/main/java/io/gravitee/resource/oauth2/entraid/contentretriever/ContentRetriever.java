@@ -19,4 +19,10 @@ import io.reactivex.rxjava3.core.Single;
 
 public interface ContentRetriever {
     Single<Content> retrieve(String location);
+
+    /**
+     * Identifies the settings content is retrieved with (proxy, TLS, HTTP client options). Two retrievers share a scope only
+     * if they retrieve a location the same way, so content one of them retrieved can be served to the other.
+     */
+    String retrievalScope();
 }
