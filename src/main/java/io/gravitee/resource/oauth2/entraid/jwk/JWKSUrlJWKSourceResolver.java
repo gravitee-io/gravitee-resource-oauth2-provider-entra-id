@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.NestedExceptionUtils;
@@ -60,7 +61,6 @@ public class JWKSUrlJWKSourceResolver<C extends SecurityContext> implements JWKS
 
     private final String jwksUrl;
     private final CacheKey cacheKey;
-    private final AtomicBoolean refreshing;
     private final AtomicBoolean registered;
     private final ContentRetriever contentRetriever;
 
@@ -83,19 +83,32 @@ public class JWKSUrlJWKSourceResolver<C extends SecurityContext> implements JWKS
         /** Number of registered resolvers, only updated inside {@link ConcurrentHashMap#compute}. */
         private int users;
 
-        CachedJWKSource<SecurityContext> source() {
-            return source;
-        }
+        /** The load in flight, shared by every resolver of the entry, or null when none is. */
+        private Completable loading;
 
         int users() {
             return users;
+        }
+
+        /**
+         * Starts a load unless one is in flight, and returns the one in flight: the resolvers of an entry fetch its keys
+         * once, at startup as on each refresh.
+         */
+        synchronized Completable load(Supplier<Completable> fetch) {
+            if (loading == null) {
+                loading = fetch.get().doFinally(this::loaded).cache();
+            }
+            return loading;
+        }
+
+        private synchronized void loaded() {
+            loading = null;
         }
     }
 
     public JWKSUrlJWKSourceResolver(String jwksUrl, ContentRetriever contentRetriever) {
         this.jwksUrl = jwksUrl;
         this.cacheKey = new CacheKey(jwksUrl, contentRetriever.retrievalScope());
-        this.refreshing = new AtomicBoolean(false);
         this.registered = new AtomicBoolean(false);
         this.contentRetriever = contentRetriever;
     }
@@ -117,7 +130,7 @@ public class JWKSUrlJWKSourceResolver<C extends SecurityContext> implements JWKS
 
     /**
      * Registers this resolver as a user of its cache entry and loads the JWKS if the entry has none yet.
-     * Must be balanced by a call to {@link #release()}.
+     * Must be balanced by a call to {@link #release()}, unless the load fails: the resolver then releases itself.
      */
     public Completable initialize() {
         if (registered.compareAndSet(false, true)) {
@@ -129,7 +142,7 @@ public class JWKSUrlJWKSourceResolver<C extends SecurityContext> implements JWKS
         }
 
         if (cachedSource() == null) {
-            return load();
+            return load().doOnError(throwable -> release());
         }
 
         return Completable.complete();
@@ -149,29 +162,24 @@ public class JWKSUrlJWKSourceResolver<C extends SecurityContext> implements JWKS
         return entry == null ? null : entry.source;
     }
 
-    private void store(CachedJWKSource<SecurityContext> jwkSource) {
-        // Keys loaded after the last user released the entry are dropped.
-        cache.computeIfPresent(cacheKey, (key, entry) -> {
-            entry.source = jwkSource;
-            return entry;
-        });
+    private Completable load() {
+        CacheEntry entry = cache.get(cacheKey);
+        if (entry == null) {
+            // Released: nothing to load the keys for.
+            return Completable.complete();
+        }
+        return entry.load(() -> fetch(entry));
     }
 
-    private Completable load() {
-        if (refreshing.compareAndSet(false, true)) {
-            return contentRetriever
-                .retrieve(jwksUrl)
-                .onErrorResumeNext(throwable ->
-                    Single.error(new ResolutionException("Failed to retrieve JWKS from url " + jwksUrl, throwable))
-                )
-                .flatMapMaybe(this::readJwkSourceFromResource)
-                .map(CachedJWKSource::new)
-                .doOnSuccess(this::store)
-                .doFinally(() -> refreshing.set(false))
-                .ignoreElement();
-        }
-
-        return Completable.complete();
+    private Completable fetch(CacheEntry entry) {
+        return contentRetriever
+            .retrieve(jwksUrl)
+            .onErrorResumeNext(throwable -> Single.error(new ResolutionException("Failed to retrieve JWKS from url " + jwksUrl, throwable)))
+            .flatMapMaybe(this::readJwkSourceFromResource)
+            .map(CachedJWKSource::new)
+            // Stored in the entry the load started for: keys loaded after the last user released it are dropped with it.
+            .doOnSuccess(jwkSource -> entry.source = jwkSource)
+            .ignoreElement();
     }
 
     private void backgroundRefresh() {
