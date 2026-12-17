@@ -150,6 +150,9 @@ public class JWKSUrlJWKSourceResolver<C extends SecurityContext> implements JWKS
 
     /**
      * Unregisters this resolver from its cache entry, removing the entry when no other resolver uses it.
+     * Once the entry is removed, this resolver has no keys left: a request still running on a stopped resource has its
+     * token rejected. The gateway waits for pending requests before stopping an API, so only those exceeding that wait
+     * are affected.
      */
     public void release() {
         if (registered.compareAndSet(true, false)) {
