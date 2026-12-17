@@ -19,7 +19,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.gravitee.plugin.configurations.http.HttpProxyOptions;
 import io.gravitee.plugin.configurations.ssl.SslOptions;
+import io.gravitee.plugin.configurations.ssl.pem.PEMKeyStore;
 import io.gravitee.plugin.configurations.ssl.pem.PEMTrustStore;
+import io.gravitee.plugin.configurations.ssl.pkcs12.PKCS12TrustStore;
 import io.gravitee.resource.oauth2.entraid.configuration.OAuth2EntraIdResourceConfiguration;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -33,6 +35,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class VertxContentRetrieverTest {
 
+    private static final String TRUST_STORE_CONTENT = "-----BEGIN CERTIFICATE-----";
+
     @Test
     void should_give_the_same_retrieval_scope_to_the_same_settings() {
         assertThat(VertxContentRetriever.retrievalScope(configuration(c -> {})))
@@ -45,6 +49,25 @@ class VertxContentRetrieverTest {
         assertThat(VertxContentRetriever.retrievalScope(configuration(c -> c.setTenantId("other-tenant")))).isEqualTo(
             VertxContentRetriever.retrievalScope(configuration(c -> {}))
         );
+    }
+
+    @Test
+    void should_give_another_retrieval_scope_to_another_trust_store_type_with_the_same_content() {
+        assertThat(
+            scope(SslOptions.builder().trustStore(new PKCS12TrustStore(null, TRUST_STORE_CONTENT, null, null)).build())
+        ).isNotEqualTo(scope(SslOptions.builder().trustStore(new PEMTrustStore(null, TRUST_STORE_CONTENT)).build()));
+    }
+
+    @Test
+    void should_give_another_retrieval_scope_to_a_client_key_store() {
+        assertThat(
+            scope(
+                SslOptions.builder()
+                    .trustStore(new PEMTrustStore(null, TRUST_STORE_CONTENT))
+                    .keyStore(new PEMKeyStore(null, "-----BEGIN PRIVATE KEY-----", null, "-----BEGIN CERTIFICATE-----"))
+                    .build()
+            )
+        ).isNotEqualTo(scope(SslOptions.builder().trustStore(new PEMTrustStore(null, TRUST_STORE_CONTENT)).build()));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -89,6 +112,10 @@ class VertxContentRetrieverTest {
                 (Consumer<OAuth2EntraIdResourceConfiguration>) c -> c.getHttpClientOptions().setConnectTimeout(1)
             )
         );
+    }
+
+    private static String scope(SslOptions sslOptions) {
+        return VertxContentRetriever.retrievalScope(configuration(c -> c.setSslOptions(sslOptions)));
     }
 
     private static OAuth2EntraIdResourceConfiguration configuration(Consumer<OAuth2EntraIdResourceConfiguration> change) {

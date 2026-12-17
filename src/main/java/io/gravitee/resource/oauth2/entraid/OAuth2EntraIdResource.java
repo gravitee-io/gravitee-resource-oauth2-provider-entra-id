@@ -200,11 +200,7 @@ public class OAuth2EntraIdResource extends OAuth2Resource<OAuth2EntraIdResourceC
                 new Consumer<Throwable>() {
                     @Override
                     public void accept(Throwable throwable) throws Throwable {
-                        log.warn(
-                            "Failed to pre-load JWKS from {}. Token validation will be attempted at first request: {}",
-                            jwksUri,
-                            throwable.getMessage()
-                        );
+                        log.warn("Failed to pre-load JWKS from {}, the resource cannot start: {}", jwksUri, throwable.getMessage());
                     }
                 }
             )

@@ -16,6 +16,7 @@
 package io.gravitee.resource.oauth2.entraid.jwk;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.JWK;
@@ -29,6 +30,8 @@ import com.nimbusds.jose.proc.SecurityContext;
 import io.gravitee.resource.oauth2.entraid.contentretriever.Content;
 import io.gravitee.resource.oauth2.entraid.contentretriever.ContentRetriever;
 import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.observers.TestObserver;
+import io.reactivex.rxjava3.subjects.SingleSubject;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -127,6 +130,46 @@ class JWKSUrlJWKSourceResolverTest {
         assertThat(entry("default").users()).isEqualTo(1);
     }
 
+    @Test
+    void should_release_a_resolver_whose_first_load_fails() {
+        var resolver = new JWKSUrlJWKSourceResolver<>(jwksUrl, new FailingRetriever("default"));
+
+        assertThatThrownBy(() -> resolver.initialize().blockingAwait()).isInstanceOf(JWKSUrlJWKSourceResolver.ResolutionException.class);
+
+        assertThat(entry("default")).isNull();
+    }
+
+    @Test
+    void should_share_a_load_in_flight_between_resolvers_with_the_same_retrieval_scope() throws Exception {
+        PendingRetriever retriever = new PendingRetriever("default");
+        var firstResolver = new JWKSUrlJWKSourceResolver<>(jwksUrl, retriever);
+        var secondResolver = new JWKSUrlJWKSourceResolver<>(jwksUrl, retriever);
+
+        TestObserver<Void> first = firstResolver.initialize().test();
+        TestObserver<Void> second = secondResolver.initialize().test();
+        retriever.serve(serverKey);
+
+        first.assertComplete();
+        second.assertComplete();
+        assertThat(retriever.calls.get()).isEqualTo(1);
+        assertThat(keyIds(firstResolver)).containsExactly("server");
+        assertThat(keyIds(secondResolver)).containsExactly("server");
+    }
+
+    @Test
+    void should_drop_keys_loaded_after_the_last_resolver_is_released() throws Exception {
+        PendingRetriever retriever = new PendingRetriever("default");
+        var resolver = new JWKSUrlJWKSourceResolver<>(jwksUrl, retriever);
+        TestObserver<Void> load = resolver.initialize().test();
+
+        resolver.release();
+        retriever.serve(serverKey);
+
+        load.assertComplete();
+        assertThat(entry("default")).isNull();
+        assertThat(keyIds(resolver)).isEmpty();
+    }
+
     private JWKSUrlJWKSourceResolver.CacheEntry entry(String retrievalScope) {
         return JWKSUrlJWKSourceResolver.cache.get(new JWKSUrlJWKSourceResolver.CacheKey(jwksUrl, retrievalScope));
     }
@@ -158,6 +201,47 @@ class JWKSUrlJWKSourceResolverTest {
             return Single.fromCallable(() -> {
                 calls.incrementAndGet();
                 return new Content(jwks, "application/json");
+            });
+        }
+
+        @Override
+        public String retrievalScope() {
+            return retrievalScope;
+        }
+    }
+
+    /**
+     * Fails every retrieval, standing for an unreachable JWKS url.
+     */
+    private record FailingRetriever(String retrievalScope) implements ContentRetriever {
+        @Override
+        public Single<Content> retrieve(String location) {
+            return Single.error(new IllegalStateException("unreachable"));
+        }
+    }
+
+    /**
+     * Holds every retrieval until {@link #serve(RSAKey)} is called, standing for a slow JWKS url.
+     */
+    private static final class PendingRetriever implements ContentRetriever {
+
+        private final String retrievalScope;
+        private final SingleSubject<Content> response = SingleSubject.create();
+        private final AtomicInteger calls = new AtomicInteger();
+
+        PendingRetriever(String retrievalScope) {
+            this.retrievalScope = retrievalScope;
+        }
+
+        void serve(RSAKey key) {
+            response.onSuccess(new Content(new JWKSet(key.toPublicJWK()).toString(), "application/json"));
+        }
+
+        @Override
+        public Single<Content> retrieve(String location) {
+            return Single.defer(() -> {
+                calls.incrementAndGet();
+                return response;
             });
         }
 
