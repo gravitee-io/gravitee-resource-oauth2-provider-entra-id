@@ -57,23 +57,50 @@ public class JWKSUrlJWKSourceResolver<C extends SecurityContext> implements JWKS
     private static final Duration JWKS_REFRESH_INTERVAL = Duration.ofMinutes(5);
 
     private final String jwksUrl;
+    private final CacheKey cacheKey;
     private final AtomicBoolean refreshing;
+    private final AtomicBoolean registered;
     private final ContentRetriever contentRetriever;
 
     /**
-     * Global cache allowing to share jwk source across the whole platform and avoid re-loading the same JWKS url multiple times.
+     * Cache shared across the whole platform, so that resolvers retrieving the same JWKS url the same way load it only once.
+     * Keyed by url and retrieval scope: keys retrieved with some proxy or TLS settings are never served to resolvers using
+     * other ones. An entry is removed once the last resolver using it is released.
      */
-    static final ConcurrentHashMap<String, CachedJWKSource<SecurityContext>> cache = new ConcurrentHashMap<>();
+    static final ConcurrentHashMap<CacheKey, CacheEntry> cache = new ConcurrentHashMap<>();
+
+    /**
+     * Identifies a cached JWKS: its url and the scope of the retriever it was loaded with.
+     */
+    record CacheKey(String url, String retrievalScope) {}
+
+    static final class CacheEntry {
+
+        private volatile CachedJWKSource<SecurityContext> source;
+
+        /** Number of registered resolvers, only updated inside {@link ConcurrentHashMap#compute}. */
+        private int users;
+
+        CachedJWKSource<SecurityContext> source() {
+            return source;
+        }
+
+        int users() {
+            return users;
+        }
+    }
 
     public JWKSUrlJWKSourceResolver(String jwksUrl, ContentRetriever contentRetriever) {
         this.jwksUrl = jwksUrl;
+        this.cacheKey = new CacheKey(jwksUrl, contentRetriever.retrievalScope());
         this.refreshing = new AtomicBoolean(false);
+        this.registered = new AtomicBoolean(false);
         this.contentRetriever = contentRetriever;
     }
 
     @Override
     public List<JWK> get(JWKSelector jwkSelector, C context) throws KeySourceException {
-        CachedJWKSource<SecurityContext> cachedJWKSource = cache.get(jwksUrl);
+        CachedJWKSource<SecurityContext> cachedJWKSource = cachedSource();
 
         if (cachedJWKSource != null) {
             if (cachedJWKSource.isCacheExpired(JWKS_REFRESH_INTERVAL)) {
@@ -86,13 +113,46 @@ public class JWKSUrlJWKSourceResolver<C extends SecurityContext> implements JWKS
         return Collections.emptyList();
     }
 
+    /**
+     * Registers this resolver as a user of its cache entry and loads the JWKS if the entry has none yet.
+     * Must be balanced by a call to {@link #release()}.
+     */
     public Completable initialize() {
-        CachedJWKSource<SecurityContext> cachedJWKSource = cache.get(jwksUrl);
-        if (cachedJWKSource == null) {
+        if (registered.compareAndSet(false, true)) {
+            cache.compute(cacheKey, (key, entry) -> {
+                CacheEntry registeredEntry = entry == null ? new CacheEntry() : entry;
+                registeredEntry.users++;
+                return registeredEntry;
+            });
+        }
+
+        if (cachedSource() == null) {
             return load();
         }
 
         return Completable.complete();
+    }
+
+    /**
+     * Unregisters this resolver from its cache entry, removing the entry when no other resolver uses it.
+     */
+    public void release() {
+        if (registered.compareAndSet(true, false)) {
+            cache.computeIfPresent(cacheKey, (key, entry) -> --entry.users == 0 ? null : entry);
+        }
+    }
+
+    private CachedJWKSource<SecurityContext> cachedSource() {
+        CacheEntry entry = cache.get(cacheKey);
+        return entry == null ? null : entry.source;
+    }
+
+    private void store(CachedJWKSource<SecurityContext> jwkSource) {
+        // Keys loaded after the last user released the entry are dropped.
+        cache.computeIfPresent(cacheKey, (key, entry) -> {
+            entry.source = jwkSource;
+            return entry;
+        });
     }
 
     private Completable load() {
@@ -104,7 +164,7 @@ public class JWKSUrlJWKSourceResolver<C extends SecurityContext> implements JWKS
                 )
                 .flatMapMaybe(this::readJwkSourceFromResource)
                 .map(CachedJWKSource::new)
-                .doOnSuccess(jwkSource -> cache.put(jwksUrl, jwkSource))
+                .doOnSuccess(this::store)
                 .doFinally(() -> refreshing.set(false))
                 .ignoreElement();
         }
