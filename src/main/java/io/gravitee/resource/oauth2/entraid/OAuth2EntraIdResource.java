@@ -206,6 +206,9 @@ public class OAuth2EntraIdResource extends OAuth2Resource<OAuth2EntraIdResourceC
     @Override
     protected void doStop() throws Exception {
         super.doStop();
+        if (sourceResolver != null) {
+            sourceResolver.release();
+        }
         try {
             httpClient.close();
         } catch (IllegalStateException ise) {
