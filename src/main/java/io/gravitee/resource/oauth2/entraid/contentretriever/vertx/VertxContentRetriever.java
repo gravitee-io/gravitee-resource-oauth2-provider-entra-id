@@ -82,8 +82,12 @@ public class VertxContentRetriever implements ContentRetriever {
     }
 
     /**
-     * Digest of every option the HTTP client is built from. The options are serialized whole rather than field by field,
-     * so that an option added later is part of the scope without anyone having to remember it.
+     * Digest of every option of the resource the HTTP client is built from. The options are serialized whole rather than
+     * field by field, so that an option added later is part of the scope without anyone having to remember it.
+     * <p>
+     * The node configuration is left out: it is the same for every resource of the gateway. A trust store or key store
+     * given by path is identified by its path, not its content: while a resource keeps an entry alive, a resource started
+     * after the file changed gets the keys loaded with the file as it was.
      */
     static String retrievalScope(OAuth2EntraIdResourceConfiguration configuration) {
         Map<String, Object> options = new LinkedHashMap<>();
