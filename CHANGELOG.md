@@ -1,3 +1,10 @@
+## [2.0.3](https://github.com/gravitee-io/gravitee-resource-oauth2-provider-entra-id/compare/2.0.2...2.0.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deps:** update gravitee-plugin-common-configurations to 1.5.2 ([6ea6814](https://github.com/gravitee-io/gravitee-resource-oauth2-provider-entra-id/commit/6ea6814a7a9ed17bf6d995eb29cc16d975c8e9c8))
+
 ## [2.0.2](https://github.com/gravitee-io/gravitee-resource-oauth2-provider-entra-id/compare/2.0.1...2.0.2) (2026-12-17)
 
 
